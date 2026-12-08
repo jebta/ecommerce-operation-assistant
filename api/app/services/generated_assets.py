@@ -11,8 +11,7 @@ def create_generated_asset(
     asset: dict,
     generation_job_id: int | None = None,
 ) -> GeneratedAsset:
-    """创建生成素材；集中执行业务校验、状态变更与持久化，并返回可验证结果。"""
-    # 按“输入归一化 → 业务校验 → 状态或持久化”推进，异常不得留下半完成结果。
+    """把一次成功的生成结果保存为素材记录，按 url 去重后返回。"""
     existing = db.scalars(
         select(GeneratedAsset).where(GeneratedAsset.url == asset["url"])
     ).first()
@@ -20,7 +19,7 @@ def create_generated_asset(
         # 素材 URL 是同步去重边界，避免同一生成结果在素材库里重复出现。
         return existing
 
-    # 只把可审核、可归因的字段提升成列，其他供应商返回信息放入 metadata 保留但不参与业务判断。
+    # 只把可审核、可归因的字段提升成列，其他服务商返回信息放入元数据保留但不参与业务判断。
     generated_asset = GeneratedAsset(
         product_id=creative_plan.product_id,
         creative_plan_id=creative_plan.id,
@@ -44,8 +43,7 @@ def create_generated_asset(
 
 
 def sync_generated_assets_from_creative_plans(db: Session, product_id: int) -> int:
-    """同步生成素材from创意plans；集中执行业务校验、状态变更与持久化，并返回可验证结果。"""
-    # 按“输入归一化 → 业务校验 → 状态或持久化”推进，异常不得留下半完成结果。
+    """扫描商品下的全部创意方案，把历史生成结果迁移为素材记录并返回新增数量。"""
     creative_plans = db.scalars(
         select(CreativePlan).where(CreativePlan.product_id == product_id)
     ).all()
@@ -66,7 +64,7 @@ def sync_generated_assets_from_creative_plans(db: Session, product_id: int) -> i
 
 
 def _assets_from_content(content: dict | None, key: str) -> list[dict]:
-    """素材from内容，统一主流程中的格式、默认值和异常边界。"""
+    """从创意方案内容里取出指定键下的素材列表，只保留含 url 的字典项。"""
     value = (content or {}).get(key)
     if not isinstance(value, list):
         return []
@@ -74,13 +72,12 @@ def _assets_from_content(content: dict | None, key: str) -> list[dict]:
 
 
 def _count_assets(db: Session, url: str) -> int:
-    """统计素材，统一主流程中的格式、默认值和异常边界。"""
+    """统计指定 url 的素材是否已存在，返回 0 或 1。"""
     return 1 if db.scalars(select(GeneratedAsset.id).where(GeneratedAsset.url == url)).first() else 0
 
 
 def _asset_columns() -> set[str]:
-    """素材columns，统一主流程中的格式、默认值和异常边界。"""
-    # 按“输入归一化 → 业务校验 → 状态或持久化”推进，异常不得留下半完成结果。
+    """列出已被提升为模型列的素材字段名，元数据排除这些键。"""
     return {
         "duration",
         "asset_version",
@@ -96,13 +93,12 @@ def _asset_columns() -> set[str]:
 
 
 def _optional_str(value: object) -> str | None:
-    """可选str，统一主流程中的格式、默认值和异常边界。"""
+    """把输入安全地转为非空字符串，无法转换时返回 None。"""
     return value if isinstance(value, str) and value else None
 
 
 def _optional_int(value: object) -> int | None:
-    """可选int，统一主流程中的格式、默认值和异常边界。"""
-    # 按“输入归一化 → 业务校验 → 状态或持久化”推进，异常不得留下半完成结果。
+    """把输入安全地转为整数，支持纯数字字符串，无法转换时返回 None。"""
     if isinstance(value, int):
         return value
     if isinstance(value, str) and value.isdigit():

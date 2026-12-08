@@ -58,6 +58,25 @@ class Settings(BaseSettings):
     video_poll_interval_seconds: int = Field(default=10, alias="VIDEO_POLL_INTERVAL_SECONDS")
     video_poll_max_attempts: int = Field(default=36, alias="VIDEO_POLL_MAX_ATTEMPTS")
 
+    # 千问配置独立保存；启用对应 QWEN_*_PROVIDER 时优先于即梦环境配置。
+    qwen_image_provider: str | None = Field(default="qwen", alias="QWEN_IMAGE_PROVIDER")
+    qwen_image_base_url: str | None = Field(default="https://dashscope.aliyuncs.com/api/v1", alias="QWEN_IMAGE_BASE_URL")
+    qwen_image_api_key: str | None = Field(default=None, alias="QWEN_IMAGE_API_KEY")
+    qwen_image_model: str | None = Field(default="qwen-image-3.0", alias="QWEN_IMAGE_MODEL")
+    qwen_image_size: str = Field(default="1024*1024", alias="QWEN_IMAGE_SIZE")
+    qwen_image_workspace_id: str | None = Field(default=None, alias="QWEN_IMAGE_WORKSPACE_ID")
+    qwen_image_poll_interval_seconds: int = Field(default=5, alias="QWEN_IMAGE_POLL_INTERVAL_SECONDS")
+    qwen_image_poll_max_attempts: int = Field(default=60, alias="QWEN_IMAGE_POLL_MAX_ATTEMPTS")
+    qwen_video_provider: str | None = Field(default="dashscope", alias="QWEN_VIDEO_PROVIDER")
+    qwen_video_base_url: str | None = Field(default="https://dashscope.aliyuncs.com/api/v1", alias="QWEN_VIDEO_BASE_URL")
+    qwen_video_api_key: str | None = Field(default=None, alias="QWEN_VIDEO_API_KEY")
+    qwen_video_model: str | None = Field(default="wan3.0-video", alias="QWEN_VIDEO_MODEL")
+    qwen_video_size: str = Field(default="1280*720", alias="QWEN_VIDEO_SIZE")
+    qwen_video_duration: int = Field(default=5, alias="QWEN_VIDEO_DURATION")
+    qwen_video_workspace_id: str | None = Field(default=None, alias="QWEN_VIDEO_WORKSPACE_ID")
+    qwen_video_poll_interval_seconds: int = Field(default=10, alias="QWEN_VIDEO_POLL_INTERVAL_SECONDS")
+    qwen_video_poll_max_attempts: int = Field(default=90, alias="QWEN_VIDEO_POLL_MAX_ATTEMPTS")
+
     # 读取本地 .env 文件覆盖当前对象中的变量值
     model_config = SettingsConfigDict(env_file=API_DIR / ".env", env_file_encoding="utf-8", extra="ignore")
 

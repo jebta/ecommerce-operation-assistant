@@ -16,6 +16,20 @@ TARGETS = {
     "video": ModelTarget.VIDEO,
 }
 
+GENERATION_FIELDS = (
+    "base_url", "api_key", "model", "size", "workspace_id",
+    "poll_interval_seconds", "poll_max_attempts",
+)
+
+
+def get_generation_provider(settings: Any, target: str) -> str | None:
+    """后台选择优先，其次是启用的千问配置，最后回退到即梦配置。"""
+    return (
+        getattr(settings, f"active_{target}_provider", None)
+        or getattr(settings, f"qwen_{target}_provider", None)
+        or getattr(settings, f"{target}_provider")
+    )
+
 
 def read_model_settings(db: Session | None = None, settings: Settings | None = None) -> dict:
     """读取模型配置；集中执行业务校验、状态变更与持久化，并返回可验证结果。"""
@@ -81,17 +95,36 @@ def update_model_settings(payload: dict, db: Session) -> dict:
     return read_model_settings(db)
 
 
-def get_runtime_settings(settings: Settings | None = None) -> Any:
+def get_runtime_settings(
+    settings: Settings | None = None, *, db: Session | None = None,
+) -> Any:
     """获取runtime配置；集中执行业务校验、状态变更与持久化，并返回可验证结果。"""
     # 按“输入归一化 → 业务校验 → 状态或持久化”推进，异常不得留下半完成结果。
     settings = settings or get_settings()
-    rows = _read_rows()
+    rows = _read_rows(db)
     text = _effective_text(settings, rows.get(ModelTarget.TEXT))
     image = _effective_image(settings, rows.get(ModelTarget.IMAGE))
     video = _effective_video(settings, rows.get(ModelTarget.VIDEO))
 
     # 运行态配置允许数据库覆盖环境变量，便于运营后台调整模型；未配置字段仍回退到部署环境。
+    qwen_settings = {}
+    for target, effective in (("image", image), ("video", video)):
+        fields = GENERATION_FIELDS + (("duration",) if target == "video" else ())
+        for field in fields:
+            name = f"{target}_{field}"
+            qwen_settings[f"qwen_{name}"] = (
+                getattr(effective, name)
+                if getattr(effective, f"{target}_provider") == (
+                    "dashscope" if target == "video" else "qwen"
+                )
+                else getattr(settings, f"qwen_{name}")
+            )
     return SimpleNamespace(
+        **qwen_settings,
+        active_image_provider=image.image_provider,
+        active_video_provider=video.video_provider,
+        qwen_image_provider=settings.qwen_image_provider,
+        qwen_video_provider=settings.qwen_video_provider,
         app_name=settings.app_name,
         database_url=settings.database_url,
         api_cors_origins=settings.api_cors_origins,
@@ -149,6 +182,7 @@ def _effective_text(settings: Settings, row: ModelProviderSetting | None) -> Sim
 def _effective_image(settings: Settings, row: ModelProviderSetting | None) -> SimpleNamespace:
     """生效图片，统一主流程中的格式、默认值和异常边界。"""
     # 按“输入归一化 → 业务校验 → 状态或持久化”推进，异常不得留下半完成结果。
+    settings = _generation_defaults(settings, row, "image")
     return SimpleNamespace(
         image_provider=_row_value(row, "provider", settings.image_provider),
         image_base_url=_row_value(row, "base_url", settings.image_base_url),
@@ -166,6 +200,7 @@ def _effective_image(settings: Settings, row: ModelProviderSetting | None) -> Si
 def _effective_video(settings: Settings, row: ModelProviderSetting | None) -> SimpleNamespace:
     """生效视频，统一主流程中的格式、默认值和异常边界。"""
     # 按“输入归一化 → 业务校验 → 状态或持久化”推进，异常不得留下半完成结果。
+    settings = _generation_defaults(settings, row, "video")
     return SimpleNamespace(
         video_provider=_row_value(row, "provider", settings.video_provider),
         video_base_url=_row_value(row, "base_url", settings.video_base_url),
@@ -187,6 +222,24 @@ def _effective_video(settings: Settings, row: ModelProviderSetting | None) -> Si
         )
                                 or 36,
     )
+
+
+def _generation_defaults(
+    settings: Settings, row: ModelProviderSetting | None, target: str,
+) -> Settings | SimpleNamespace:
+    """先确定供应商，再选用对应环境配置，避免千问与即梦的参数混用。"""
+    provider_name = f"{target}_provider"
+    provider = _row_value(row, "provider", get_generation_provider(settings, target))
+    if provider != ("dashscope" if target == "video" else "qwen"):
+        return settings
+    fields = GENERATION_FIELDS + (("duration",) if target == "video" else ())
+    return SimpleNamespace(**{
+        provider_name: provider,
+        **{
+            f"{target}_{field}": getattr(settings, f"qwen_{target}_{field}")
+            for field in fields
+        },
+    })
 
 
 def _row_value(row: ModelProviderSetting | None, field: str, fallback: Any) -> Any:
